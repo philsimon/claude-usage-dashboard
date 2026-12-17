@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Usage</title>
+<meta name="claude:search" content="A personal dashboard of Claude Code usage. It charts messages and tokens by model, project, week, day of week, and hour of day, with a weekday-by-hour heatmap. Filters cover time range, model, project, and measure. It installs as a Mac app so it can live in the Dock. Think usage analytics or a token meter.">
+<style>
+:root{--bg:#faf9f5;--panel:#fff;--fg:#1f1e1d;--muted:#6b6963;--line:#e4e1d8;--grid:#ece9e0;--accent:#d97757;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#1f1e1d;--panel:#2a2927;--fg:#f2f0ea;--muted:#a3a097;--line:#3b3936;--grid:#34322f;--accent:#e08a6c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+#app{max-width:1100px;margin:0 auto;padding:20px 18px 40px;display:grid;gap:16px}
+h1{font:400 30px/1.15 Georgia,"Times New Roman",serif;margin:0}
+.lede{margin:6px 0 0;color:var(--muted);font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.pills{display:flex;gap:4px;flex-wrap:wrap}
+button,select{font:inherit;font-size:12px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
+select{border-radius:8px;padding:5px 8px}
+button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+label{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.k .t{font-size:12px;color:var(--muted)}
+.k b{display:block;font:400 28px/1.1 Georgia,serif;margin-top:4px;overflow-wrap:anywhere}
+.k small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.wide{grid-column:1/-1}
+h2{margin:0 0 2px;font-size:15px;font-weight:600}
+.sub{margin:0 0 10px;color:var(--muted);font-size:12px}
+.chart svg{display:block;width:100%;height:auto}
+.chart text{fill:var(--muted);font-size:11px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px;font-size:11px;color:var(--muted)}
+.leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.hb{display:grid;grid-template-columns:minmax(0,130px) 1fr 52px;gap:8px;align-items:center;font-size:12px;margin:7px 0}
+.hb .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb .t{height:10px;background:var(--grid);border-radius:3px}
+.hb .t i{display:block;height:100%;border-radius:3px}
+.hb .v{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.empty{color:var(--muted);padding:12px 0}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.18);border-radius:6px;padding:4px 8px;font-size:11px;white-space:nowrap}
+details,.foot{color:var(--muted);font-size:12px;line-height:1.5}
+#install,#refresh{display:none}
+button:disabled{opacity:.6;cursor:default}
+.dd{position:relative}
+.dd summary{list-style:none;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;font-size:12px}
+.dd summary::-webkit-details-marker{display:none}
+.dd summary.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.dd .pop{position:absolute;z-index:5;left:0;margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px;box-shadow:0 6px 18px rgba(0,0,0,.2);min-width:200px}
+.dd .pop label{justify-content:space-between}
+input[type=date]{font:inherit;font-size:12px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 6px}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+</style>
+</head>
+<body>
+<div id="app">
+<header class="top"><div><h1>Claude usage</h1><p class="lede" id="headline">Loading usage data.</p></div><button type="button" id="install">Install as Mac app</button></header>
+<div class="bar">
+<div class="pills" role="group" aria-label="Time range" id="ranges"><button type="button" data-range="7">7 days</button><button type="button" data-range="30">30 days</button><button type="button" data-range="90">90 days</button><button type="button" data-range="365">1 year</button><button type="button" data-range="all">All time</button></div>
+<details class="dd" id="d-dd"><summary id="d-sum">Dates: <span id="d-label">Pick dates</span></summary><div class="pop"><label>From <input type="date" id="d-from"></label><label>To <input type="date" id="d-to"></label><button type="button" id="d-clear">Clear dates</button></div></details>
+<label>Model <select id="f-model" aria-label="Model"></select></label>
+<label>Project <select id="f-project" aria-label="Project"></select></label>
+<label>Measure <select id="f-metric" aria-label="Measure"></select></label>
+<button type="button" id="reset">Reset filters</button>
+<button type="button" id="refresh">Refresh data</button>
+</div>
+<section class="kpis" id="kpis"></section>
+<section class="grid">
+<div class="card wide"><h2>Weekly usage by model</h2><p class="sub">Weeks start on Monday. <span class="ml"></span></p><div class="chart" id="c-week"></div></div>
+<div class="card"><h2>By model</h2><p class="sub"><span class="ml"></span></p><div class="chart" id="c-model"></div></div>
+<div class="card"><h2>By project</h2><p class="sub" id="pj-sub"></p><div class="chart" id="c-project"></div></div>
+<div class="card"><h2>Day of week</h2><p class="sub"><span class="ml"></span></p><div class="chart" id="c-weekday"></div></div>
+<div class="card"><h2>Hour of day</h2><p class="sub">Your local time. <span class="ml"></span></p><div class="chart" id="c-hour"></div></div>
+<div class="card wide"><h2>Weekday by hour</h2><p class="sub">Darker cells mean more usage. <span class="ml"></span></p><div class="chart" id="c-heat"></div></div>
+</section>
+<details><summary>How these numbers work</summary><p>Output tokens count the text Claude wrote. New tokens add input and cache writes to output. Cache-read tokens count context that Claude reused from earlier turns, so they run far higher than the rest. Messages count each Claude reply once. Sessions count in the hour they began. Weekday totals grow with the number of each weekday inside the range. The data covers Claude Code on this Mac only, so claude.ai chats, Cowork, and other devices are missing.</p></details>
+<p class="foot" id="foot"></p>
+</div>
+<div id="tip" hidden></div>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<script src="d3.min.js"></script>
+<script>
+const METRICS={output_tokens:'Output tokens',total_tokens:'New tokens',cache_read_tokens:'Cache-read tokens',messages:'Messages',new_sessions:'Sessions'};
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const PAL=['#d97757','#4f7cac','#6a9f58','#b07cc6','#d4a72c','#3fa7a3','#c9607a','#8a8f98'];
+const RANGES=['7','30','90','365','all','custom'];
+const fmt=v=>d3.format('.3~s')(v).replace('G','B');
+const $=id=>document.getElementById(id);
+let RAW=[],OPT={models:[],projects:[],first:'',last:''};
+let S={range:'all',model:'',project:'',metric:'output_tokens',from:'',to:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem('cu-state')||'{}'));}catch(e){}
+if(!METRICS[S.metric])S.metric='output_tokens';
+if(!RANGES.includes(String(S.range)))S.range='all';
+const lab=m=>{m=m.startsWith('anthropic/')?m.slice(10):m;const f=(m.match(/opus|sonnet|haiku/)||[])[0];if(!f)return m;const v=m.replace(/-[0-9]{8}$/,'').replace('claude-','').replace(f,'').replace(/^-+|-+$/g,'').replace(/-/g,'.');return f[0].toUpperCase()+f.slice(1)+(v?' '+v:'');};
+const day=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10));
+const hh=h=>String(h).padStart(2,'0');
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+hh(d.getMonth()+1)+'-'+hh(d.getDate());};
+const color=name=>name==='Other models'?'#8a8f98':PAL[Math.max(0,OPT.models.indexOf(name))%PAL.length];
+const tip=$('tip');
+const showTip=(ev,t)=>{tip.textContent=t;tip.hidden=false;tip.style.left=Math.min(ev.clientX+12,innerWidth-tip.offsetWidth-6)+'px';tip.style.top=Math.max(4,ev.clientY-30)+'px';};
+const hideTip=()=>{tip.hidden=true;};
+const empty=(el,t)=>{const p=document.createElement('div');p.className='empty';p.textContent=t;el.replaceChildren(p);};
+function save(){try{localStorage.setItem('cu-state',JSON.stringify(S));}catch(e){}}
+function prep(rows){
+  const tot=new Map(),pt=new Map();let first='9999',last='0000';
+  rows.forEach(r=>{r.m=lab(r.model);const t=day(r.date);r.t=t;r.dow=(new Date(t).getUTCDay()+6)%7;r.week=new Date(t-r.dow*864e5).toISOString().slice(0,10);r.total=r.input_tokens+r.output_tokens+r.cache_write_tokens;tot.set(r.m,(tot.get(r.m)||0)+r.output_tokens);pt.set(r.project,(pt.get(r.project)||0)+r.output_tokens);if(r.date<first)first=r.date;if(r.date>last)last=r.date;});
+  const rank=m=>[...m].sort((a,b)=>b[1]-a[1]).map(d=>d[0]);
+  OPT={models:rank(tot),projects:rank(pt).slice(0,60),first,last};
+}
+function fill(sel,list,all,val){sel.replaceChildren(new Option(all,''),...list.map(x=>new Option(x,x)));sel.value=list.includes(val)?val:'';}
+let bound=false,SRC='';
+function setup(){
+  if(bound){fill($('f-model'),OPT.models,'All models',S.model);fill($('f-project'),OPT.projects,'All projects',S.project);return;}
+  bound=true;
+  const mt=$('f-metric');mt.replaceChildren(...Object.entries(METRICS).map(([k,v])=>new Option(v,k)));
+  fill($('f-model'),OPT.models,'All models',S.model);fill($('f-project'),OPT.projects,'All projects',S.project);
+  const upd=()=>{S.model=$('f-model').value;S.project=$('f-project').value;S.metric=mt.value;save();render();};
+  $('f-model').onchange=upd;$('f-project').onchange=upd;mt.onchange=upd;
+  document.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{S.range=b.dataset.range;S.from='';S.to='';save();render();});
+  const dt=()=>{const f=$('d-from'),t=$('d-to');if(f.validity.badInput||t.validity.badInput)return;let a=f.value,b=t.value;if(a&&b&&a>b){const x=a;a=b;b=x;}S.from=a;S.to=b;S.range=(a||b)?'custom':'all';save();render();};
+  $('d-from').onchange=dt;$('d-to').onchange=dt;
+  $('d-clear').onclick=()=>{S.from='';S.to='';S.range='all';save();render();};
+  document.addEventListener('click',e=>{const d=$('d-dd');if(d.open&&!d.contains(e.target))d.open=false;});
+  $('reset').onclick=()=>{S={range:'all',model:'',project:'',metric:'output_tokens',from:'',to:''};save();$('f-model').value='';$('f-project').value='';render();};
+}
+function filtered(){
+  const last=day(todayStr()),cu=S.range==='custom',n=(S.range==='all'||cu)?0:+S.range,cut=n?last-(n-1)*864e5:0;
+  const out=[];
+  for(const r of RAW){if(r.t<cut)continue;if(cu&&((S.from&&r.date<S.from)||(S.to&&r.date>S.to)))continue;if(S.model&&S.model!==r.m)continue;if(S.project&&S.project!==r.project)continue;
+    out.push({date:r.date,week:r.week,dow:r.dow,hour:r.hour,model:r.m,project:r.project,value:S.metric==='total_tokens'?r.total:r[S.metric],output:r.output_tokens,tot:r.total,messages:r.messages,sessions:r.new_sessions});}
+  return out;
+}
+function sumBy(F,key){const m=new Map();F.forEach(r=>{const k=key(r);m.set(k,(m.get(k)||0)+r.value);});return m;}
+function render(){
+  $('f-metric').value=S.metric;$('f-model').value=S.model;$('f-project').value=S.project;
+  document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('on',b.dataset.range===String(S.range)));
+  const df=$('d-from'),dto=$('d-to');df.min=dto.min=OPT.first;df.max=dto.max=todayStr()>OPT.last?todayStr():OPT.last;
+  if(document.activeElement!==df)df.value=S.from||'';
+  if(document.activeElement!==dto)dto.value=S.to||'';
+  $('d-label').textContent=S.range==='custom'?(S.from||OPT.first)+' to '+(S.to||todayStr()):'Pick dates';
+  $('d-sum').classList.toggle('on',S.range==='custom');
+  document.querySelectorAll('.ml').forEach(e=>e.textContent='Measure: '+METRICS[S.metric].toLowerCase()+'.');
+  $('foot').textContent='Data covers '+OPT.first+' to '+OPT.last+', in this Mac’s local time. Built from Claude Code transcripts on this Mac. '+SRC;
+  const F=filtered();
+  let value=0,messages=0,sessions=0,output=0;const days=new Set();
+  F.forEach(r=>{value+=r.value;messages+=r.messages;sessions+=r.sessions;output+=r.output;days.add(r.date);});
+  const byModel=[...sumBy(F,r=>r.model)].map(([k,v])=>({k,v})).sort((a,b)=>b.v-a.v);
+  const wd=DAYS.map((k,i)=>({k,v:0}));F.forEach(r=>wd[r.dow].v+=r.value);
+  const hr=d3.range(24).map(h=>({k:h,v:0}));F.forEach(r=>hr[r.hour].v+=r.value);
+  const kp=$('kpis');
+  const tile=(t,v,s)=>{const d=document.createElement('div');d.className='card k';const a=document.createElement('div');a.className='t';a.textContent=t;const b=document.createElement('b');b.textContent=v;const c=document.createElement('small');c.textContent=s;d.append(a,b,c);return d;};
+  const top=byModel[0];
+  kp.replaceChildren(
+    tile(METRICS[S.metric],fmt(value),(days.size?fmt(value/days.size):'0')+' per active day'),
+    tile('Messages',fmt(messages),'Claude replies'),
+    tile('Sessions',fmt(sessions),'Started in this view'),
+    tile('Active days',String(days.size),'Days with any usage'),
+    tile('Top model',top?top.k:'—',top&&value?d3.format('.0%')(top.v/value)+' of the measure':''));
+  if(!messages){$('headline').textContent='No usage matches these filters. The data in this view runs through '+OPT.last+'.'+(/bundled/.test(SRC)?' Open the installed Mac app for the live file.':'');}
+  else{const bd=wd.reduce((a,b)=>b.v>a.v?b:a),bh=hr.reduce((a,b)=>b.v>a.v?b:a);
+    $('headline').textContent='In this view Claude sent '+fmt(messages)+' messages in '+fmt(sessions)+' sessions and wrote '+fmt(output)+' output tokens. By '+METRICS[S.metric].toLowerCase()+', '+bd.k+' is the busiest weekday, '+hh(bh.k)+':00 the busiest hour, and '+top.k+' leads the models.';}
+  weekChart(F);
+  hbars($('c-model'),(byModel.length>8?byModel.slice(0,7).concat([{k:'Other models',v:byModel.slice(7).reduce((s,r)=>s+r.v,0)}]):byModel).filter(r=>r.v>0),r=>color(r.k));
+  const cnt=S.metric==='messages'||S.metric==='new_sessions';const pm=new Map();F.forEach(r=>pm.set(r.project,(pm.get(r.project)||0)+(cnt?r.tot:r.value)));hbars($('c-project'),[...pm].map(([k,v])=>({k,v})).filter(r=>r.v>0).sort((a,b)=>b.v-a.v).slice(0,10),()=>PAL[0]);document.getElementById('pj-sub').textContent='Ten busiest folders by '+(cnt?'new tokens':METRICS[S.metric].toLowerCase())+', highest first.';
+  cols($('c-weekday'),wd,r=>r.k,r=>r.k,'Usage by day of week',()=>true,false);
+  cols($('c-hour'),hr,r=>r.k,r=>hh(r.k)+':00','Usage by hour of day',r=>r.k%3===0,true);
+  heat(F);
+}
+function hbars(el,rows,colorFn){
+  if(!rows.length){empty(el,'No usage matches these filters.');return;}
+  const mx=d3.max(rows,r=>r.v)||1;
+  el.replaceChildren(...rows.map(r=>{const d=document.createElement('div');d.className='hb';const l=document.createElement('span');l.className='l';l.textContent=r.k;const t=document.createElement('span');t.className='t';const i=document.createElement('i');i.style.width=(100*r.v/mx)+'%';i.style.background=colorFn(r);t.appendChild(i);const v=document.createElement('span');v.className='v';v.textContent=fmt(r.v);d.append(l,t,v);return d;}));
+}
+function weekChart(F){
+  const el=$('c-week');
+  if(!F.some(r=>r.value>0)){empty(el,'No usage matches these filters.');return;}
+  const tot=sumBy(F,r=>r.model);const top=[...tot].sort((a,b)=>b[1]-a[1]).slice(0,5).map(d=>d[0]);
+  const by=new Map();F.forEach(r=>{const m=top.includes(r.model)?r.model:'Other models';const k=r.week+'|'+m;by.set(k,(by.get(k)||0)+r.value);});
+  const models=top.slice();if(F.some(r=>!top.includes(r.model)))models.push('Other models');
+  const weeks=[...new Set(F.map(r=>r.week))].sort();const all=[];
+  for(let t=day(weeks[0]);t<=day(weeks[weeks.length-1]);t+=7*864e5)all.push(new Date(t).toISOString().slice(0,10));
+  const data=all.map(w=>{const o={week:w};models.forEach(m=>{o[m]=by.get(w+'|'+m)||0;});return o;});
+  const stack=d3.stack().keys(models)(data);
+  const w=el.clientWidth||320,H=240,ml=44,mr=8,mt=8,mb=24;
+  const x=d3.scaleBand().domain(all).range([ml,w-mr]).paddingInner(0.15);
+  const y=d3.scaleLinear().domain([0,d3.max(stack[stack.length-1],d=>d[1])||1]).nice().range([H-mb,mt]);
+  const fd=d3.utcFormat('%b %-d');
+  const svg=d3.create('svg').attr('viewBox','0 0 '+w+' '+H).attr('role','img').attr('aria-label','Stacked bars of weekly usage by model');
+  svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1',ml).attr('x2',w-mr).attr('y1',d=>y(d)).attr('y2',d=>y(d)).style('stroke','var(--grid)');
+  svg.append('g').selectAll('text').data(y.ticks(4)).join('text').attr('x',ml-6).attr('y',d=>y(d)+4).attr('text-anchor','end').text(d=>fmt(d));
+  stack.forEach(s=>svg.append('g').style('fill',color(s.key)).selectAll('rect').data(s).join('rect').attr('x',d=>x(d.data.week)).attr('y',d=>y(d[1])).attr('height',d=>Math.max(0,y(d[0])-y(d[1]))).attr('width',x.bandwidth()).on('mousemove',(ev,d)=>showTip(ev,s.key+' · week of '+fd(new Date(day(d.data.week)))+' · '+fmt(d[1]-d[0]))).on('mouseleave',hideTip));
+  const k=Math.ceil(all.length/Math.max(1,Math.floor((w-ml-mr)/56)));
+  svg.append('g').selectAll('text').data(all.filter((d,i)=>i%k===0)).join('text').attr('x',d=>x(d)+x.bandwidth()/2).attr('y',H-6).attr('text-anchor','middle').text(d=>fd(new Date(day(d))));
+  const leg=document.createElement('div');leg.className='leg';
+  models.forEach(m=>{const s=document.createElement('span');const i=document.createElement('i');i.style.background=color(m);s.append(i,m);leg.appendChild(s);});
+  el.replaceChildren(leg,svg.node());
+}
+function cols(el,rows,keyf,labf,aria,every,peakOnly){
+  if(!rows.some(r=>r.v>0)){empty(el,'No usage matches these filters.');return;}
+  const w=el.clientWidth||280,H=190,mt=16,mb=22;
+  const x=d3.scaleBand().domain(rows.map(keyf)).range([4,w-4]).padding(0.2);
+  const y=d3.scaleLinear().domain([0,d3.max(rows,r=>r.v)]).range([H-mb,mt]);
+  const pk=rows.reduce((a,b)=>b.v>a.v?b:a);
+  const svg=d3.create('svg').attr('viewBox','0 0 '+w+' '+H).attr('role','img').attr('aria-label',aria);
+  svg.append('g').selectAll('rect').data(rows).join('rect').attr('x',r=>x(keyf(r))).attr('y',r=>y(r.v)).attr('width',x.bandwidth()).attr('height',r=>H-mb-y(r.v)).attr('rx',2).style('fill',PAL[0]).style('opacity',r=>r===pk?1:0.75).on('mousemove',(ev,r)=>showTip(ev,labf(r)+' · '+fmt(r.v))).on('mouseleave',hideTip);
+  svg.append('g').selectAll('text').data(rows.filter(every)).join('text').attr('x',r=>x(keyf(r))+x.bandwidth()/2).attr('y',H-6).attr('text-anchor','middle').text(r=>peakOnly?hh(r.k):r.k);
+  svg.append('g').selectAll('text').data(peakOnly?[pk]:rows).join('text').attr('x',r=>Math.max(16,Math.min(w-16,x(keyf(r))+x.bandwidth()/2))).attr('y',r=>y(r.v)-4).attr('text-anchor','middle').text(r=>fmt(r.v));
+  el.replaceChildren(svg.node());
+}
+function heat(F){
+  const el=$('c-heat');
+  if(!F.some(r=>r.value>0)){empty(el,'No usage matches these filters.');return;}
+  const v=new Array(168).fill(0);F.forEach(r=>v[r.dow*24+r.hour]+=r.value);
+  const cells=v.map((value,k)=>({dow:Math.floor(k/24),hour:k%24,value}));
+  const w=el.clientWidth||320,ml=34,ch=20,mt=2,mb=18,H=mt+7*ch+mb,cw=(w-ml)/24,mx=d3.max(cells,r=>r.value)||1;
+  const svg=d3.create('svg').attr('viewBox','0 0 '+w+' '+H).attr('role','img').attr('aria-label','Heatmap of usage by weekday and hour');
+  svg.append('g').selectAll('rect').data(cells).join('rect').attr('x',r=>ml+r.hour*cw+1).attr('y',r=>mt+r.dow*ch+1).attr('width',Math.max(1,cw-2)).attr('height',ch-2).attr('rx',2)
+    .style('fill',r=>r.value?'color-mix(in srgb, '+PAL[0]+' '+Math.round(12+88*Math.sqrt(r.value/mx))+'%, transparent)':'var(--grid)')
+    .on('mousemove',(ev,r)=>showTip(ev,DAYS[r.dow]+' '+hh(r.hour)+':00 · '+fmt(r.value))).on('mouseleave',hideTip);
+  svg.append('g').selectAll('text').data(DAYS).join('text').attr('x',ml-6).attr('y',(d,i)=>mt+i*ch+ch/2+4).attr('text-anchor','end').text(d=>d);
+  svg.append('g').selectAll('text').data(d3.range(0,24,3)).join('text').attr('x',h=>ml+h*cw+cw/2).attr('y',H-4).attr('text-anchor','middle').text(h=>hh(h));
+  el.replaceChildren(svg.node());
+}
+const LIVE_PATH='~/.claude/cache/claude-usage/usage.json';
+let started=false;
+function ingest(rows,src){RAW=rows;SRC=src;prep(RAW);setup();render();if(!started){started=true;let pending=false;new ResizeObserver(()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;render();});}).observe($('app'));}}
+const icon=()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='#d97757';g.beginPath();g.roundRect(16,16,224,224,48);g.fill();g.fillStyle='#fff';[[56,130,36,70],[110,80,36,120],[164,110,36,90]].forEach(([x,y,w,h])=>{g.beginPath();g.roundRect(x,y,w,h,8);g.fill();});return c.toDataURL('image/png');};
+(async()=>{
+  try{const rows=await fetch('usage.json').then(r=>r.json());ingest(rows,'Source: snapshot bundled with the app.');}
+  catch(e){$('headline').textContent='The usage data failed to load.';}
+  if(!(window.claude&&claude.use))return;
+  let d=null;try{d=await claude.use('desktop');}catch(e){}
+  if(!d)return;
+  const b=$('install');
+  if(!d.fs){
+    try{const st=await d.install.state();
+      if(st==='available'){b.style.display='inline-block';b.onclick=()=>d.install.request();}
+      else if(st==='installed'&&d.install.open){b.textContent='Open Mac app';b.style.display='inline-block';b.onclick=()=>d.install.open();}}catch(e){}
+    return;}
+  try{d.app.dock.setIcon(icon()).catch(()=>{});}catch(e){}
+  const load=async()=>{try{const t=await d.fs.readFile(LIVE_PATH,'utf8');const st=await d.fs.stat(LIVE_PATH);ingest(JSON.parse(t),'Source: live file on this Mac, updated '+new Date(st.mtimeMs).toLocaleString()+'.');}catch(e){SRC='Source: bundled snapshot (the live file could not be read: '+String(e.message).slice(0,60)+').';if(started)render();}};
+  const watch=()=>{setInterval(load,30*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});};
+  const arm=()=>{const rb=$('refresh');rb.style.display='inline-block';rb.onclick=async()=>{if(rb.disabled)return;rb.disabled=true;rb.textContent='Refreshing…';try{const home=await d.os.homedir();const r=await d.childProcess.exec("/bin/zsh '"+home+"/.claude/claude-usage/refresh.sh'",{timeout:120000});if(r.code!==0)throw new Error('exit '+r.code+' '+(r.stderr||'').slice(0,80));await load();rb.textContent='Refresh data';}catch(e){rb.textContent='Refresh failed';SRC='Source: refresh failed ('+String(e.message).slice(0,80)+').';if(started)render();setTimeout(()=>{rb.textContent='Refresh data';},5000);}rb.disabled=false;};};
+  const ps=await d.permissions.state('full-access');
+  if(ps==='granted'){await load();watch();arm();}
+  else if(ps==='prompt'){b.textContent='Use live data from this Mac';b.style.display='inline-block';b.onclick=async()=>{try{const m=await d.permissions.request(['full-access']);if(m['full-access']==='granted'){b.style.display='none';await load();watch();arm();}}catch(e){}};}
+})();
+</script>
+</body>
+</html>
